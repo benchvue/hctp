@@ -255,9 +255,18 @@ const CONFIG = {
   DATA_FILE_ID: "1pOZIHiyYV3Su9w3_Jg-tdxDmH511HF4W",
   /* ADMINS : can change everything, any time (also after the 1-week correction window) */
   ADMINS:  [ "benchvue101@gmail.com" ],
-  /* EDITORS: can take attendance, edit rosters and mark refunds sent,
-              until 1 week after each class's last day. Everyone else is view-only. */
+  /* EDITORS: mark refund Sent / Donated for ALL classes (until 1 week after each class ends).
+              Attendance is NOT included — that is only for each class's own teachers (CLASS_TEACHERS). */
   EDITORS: [ "kcsend@gmail.com" ],
+  /* CLASS TEACHERS: take attendance and edit the roster of their own class
+     (until 1 week after the class ends). Key = start of the class name.
+     Admin can also add class teachers in the app: Roster tab > Teachers. */
+  CLASS_TEACHERS: {
+    "CodeBridge": [ "mihekang@gmail.com" ],
+    "Math":       [ "hyc333@gmail.com", "kcsend@gmail.com" ],
+    "Robotics":   [ "benchvue101@gmail.com" ],
+  },
+  /* Refund "Sent" / "Donated": ADMINS + EDITORS only */
   EDIT_GRACE_DAYS: 7,
   TEACHERS: [   /* same as upload.html (used only when creating a new data file) */
     { name:"Hae-young Chun", email:"hyc333@gmail.com" },
@@ -318,6 +327,7 @@ function seed(demo){
   const teachers = demo ? [
     {email:'admin@hctp.demo', name:'Admin'},
     {email:'codebridge@hctp.demo', name:'CodeBridge Teacher'},
+    {email:'viewer@hctp.demo', name:'Other Teacher'},
     {email:'math@hctp.demo', name:'Math Teacher (editor)'},
     {email:'robotics@hctp.demo', name:'Robotics Teacher'},
   ] : CONFIG.TEACHERS.map(t => ({email:lc(t.email), name:t.name||t.email}));
@@ -502,12 +512,19 @@ const ADMIN_LIST  = DEMO ? ['admin@hctp.demo'] : CONFIG.ADMINS.map(lc);
 const EDITOR_LIST = DEMO ? ['math@hctp.demo']  : (CONFIG.EDITORS||[]).map(lc);
 const isAdmin  = () => !!state.user && ADMIN_LIST.includes(state.user.email);
 const isEditor = () => isAdmin() || (!!state.user && EDITOR_LIST.includes(state.user.email));
-const roleOf = email => ADMIN_LIST.includes(email) ? 'Admin' : EDITOR_LIST.includes(email) ? 'Editor' : 'View only';
+const CT_MAP = DEMO ? {'CodeBridge':['codebridge@hctp.demo'], 'Robotics':['robotics@hctp.demo']} : (CONFIG.CLASS_TEACHERS||{});
+/* all teachers of a class: main teacher + added teachers + CONFIG.CLASS_TEACHERS */
+function teachersOf(c){
+  const fromCfg = Object.entries(CT_MAP).filter(([k]) => lc(c.name).startsWith(lc(k))).flatMap(([,v]) => v.map(lc));
+  return [...new Set([c.teacher, ...(c.delegates||[]), ...fromCfg].filter(Boolean))];
+}
+const isClassTeacher = c => !!state.user && teachersOf(c).includes(state.user.email);
+const roleOf = email => ADMIN_LIST.includes(email) ? 'Admin' : EDITOR_LIST.includes(email) ? 'Editor' : 'Teacher';
 const editorNames = () => [...EDITOR_LIST, ...ADMIN_LIST].map(e => teacherName(e)).join(' or ');
 const teacherName = email => state.data?.teachers.find(t => t.email === email)?.name || email || '—';
-const canEdit = c => isEditor();
+const canEdit = c => isAdmin() || isClassTeacher(c);   /* attendance + roster: admin + that class's teachers only */
 const isMain = c => isAdmin() || c.teacher === state.user?.email;
-const roleRank = c => c.teacher === state.user?.email ? 0 : (c.delegates||[]).includes(state.user?.email) ? 1 : 2;
+const roleRank = c => c.teacher === state.user?.email ? 0 : isClassTeacher(c) ? 1 : 2;
 const myClasses = t => t.classes.map((c,i) => [c,i]).sort((a,b) => roleRank(a[0]) - roleRank(b[0]) || a[1] - b[1]).map(x => x[0]);
 const byName = (a,b) => a.name.localeCompare(b.name, 'en', {sensitivity:'base'});
 const sortPeople = arr => [...arr].sort((a,b) => (a.withdrawn - b.withdrawn) || byName(a,b));
@@ -534,6 +551,7 @@ const lastDate = (term,c) => { const s = sessionsOf(term,c); return s.length ? s
 const closeDate = (term,c) => addDays(lastDate(term,c), CONFIG.EDIT_GRACE_DAYS ?? 7);
 const isLocked = (term,c) => !isAdmin() && TODAY > closeDate(term,c) && !(c.unlockUntil && TODAY <= c.unlockUntil);
 const canChange = (term,c) => canEdit(c) && !isLocked(term,c);
+const canRefund = (term,c) => isEditor() && !isLocked(term,c);   /* Sent / Donated */
 const maxAbsences = c => Math.max(0, c.sessions - c.minAttend);
 
 function stats(term, c, p){
@@ -683,7 +701,7 @@ function viewCheck(t){
     ? `<div class="notice hol">No class on ${longDate(nextCol.date)} — ${esc(nextCol.label)}.</div>` : '';
 
   let note = '';
-  if (!canEdit(c)) note = `<div class="notice info">View only. Attendance is entered by ${esc(editorNames())}.</div>`;
+  if (!canEdit(c)) note = `<div class="notice info">View only. This class is checked in by ${esc(teachersOf(c).map(teacherName).join(', ') || editorNames())}.</div>`;
   else if (locked) note = `<div class="notice bad">🔒 Corrections closed on ${fullDate(closeDate(t,c))} (one week after the last class). Please ask ${esc(teacherName(ADMIN_LIST[0]))} if a change is really needed.</div>`;
   else if (notYet) note = `<div class="notice info">This class starts on ${longDate(sess[0].date)}. You can check attendance on class day.</div>`;
   else if (TODAY > closeDate(t,c) && isAdmin()) note = `<div class="notice warn">Correction week is over — you are editing as admin.</div>`;
@@ -716,7 +734,7 @@ function viewCheck(t){
   </div>${TODAY >= lastDate(t,c) ? refundCard(t,c) : ''}`;
 }
 function refundCard(t, c){
-  const ok = canChange(t,c);
+  const ok = canRefund(t,c);
   const list = sortPeople(c.students).filter(p => p.deposit);
   if (!list.length) return '';
   let sent = 0, don = 0, due = 0, kept = 0;
@@ -775,7 +793,7 @@ function gridFor(t, c){
   }).join('');
   let k = 0;
   const sRows = sortPeople(c.students).map(p => { const s = stats(t,c,p); const z = p.withdrawn ? 'z1 wd' : (++k % 2 ? 'z1' : 'z2');
-    return `<tr class="${z}"><td class="nm" title="${esc(p.name)}"><span class="n">${p.withdrawn?'–':k}</span>${esc(p.name)}</td>${cells(p,false,s)}<td class="ms st-${s.st}">${s.abs}</td><td class="rf st-${s.st}">${refundText(t,c,p,s)}</td>${sentCell(t,c,p,s,edit)}</tr>`; }).join('');
+    return `<tr class="${z}"><td class="nm" title="${esc(p.name)}"><span class="n">${p.withdrawn?'–':k}</span>${esc(p.name)}</td>${cells(p,false,s)}<td class="ms st-${s.st}">${s.abs}</td><td class="rf st-${s.st}">${refundText(t,c,p,s)}</td>${sentCell(t,c,p,s,canRefund(t,c))}</tr>`; }).join('');
   let j = 0;
   const tRows = sortPeople(c.tas).map(p => { const s = stats(t,c,p); const z = p.withdrawn ? 'z1 wd' : (++j % 2 ? 'z1' : 'z2');
     return `<tr class="${z}"><td class="nm" title="${esc(p.name)}"><span class="n">${p.withdrawn?'–':j}</span>${esc(p.name)}</td>${cells(p,true,s)}<td class="ms">${s.abs}</td><td class="rf muted">—</td><td class="sn"></td><td class="dn"></td></tr>`; }).join('');
@@ -810,7 +828,7 @@ function viewRoster(t){
       <button class="icon" data-act="rename" data-p="${p.id}" ${dis} title="Rename">✎</button>
       <button class="icon" data-act="withdraw" data-p="${p.id}" ${dis} title="${p.withdrawn?'Restore':'Withdraw'}">${p.withdrawn?'↺':'⊘'}</button>
       <button class="icon del" data-act="delperson" data-p="${p.id}" ${dis} title="Delete">✕</button></div>`).join('') || '<p class="muted small">No TAs yet.</p>';
-  const viewNote = !canEdit(c) ? `<div class="notice info">View only. Rosters are edited by ${esc(editorNames())}.</div>` : locked ? `<div class="notice bad">🔒 Correction week is over — roster is locked.</div>` : '';
+  const viewNote = !canEdit(c) ? `<div class="notice info">View only. This roster is edited by ${esc(teachersOf(c).map(teacherName).join(', ') || editorNames())}.</div>` : locked ? `<div class="notice bad">🔒 Correction week is over — roster is locked.</div>` : '';
   return `${tabs}${viewNote}<div class="${ro?'ro':''}">
   <div class="card" style="${classStyle(c)}"><h2><span class="classdot" style="background:var(--zd)"></span>${esc(c.name)} · Students <span class="count">${c.students.filter(p=>!p.withdrawn).length}</span></h2>
     <div class="list">${sList}</div>
@@ -820,11 +838,13 @@ function viewRoster(t){
     <div class="list">${tList}</div>
     <div class="addrow"><input type="text" id="newTA" placeholder="TA full name" ${dis}><select class="in" id="newGrade" ${dis}>${['9th','10th','11th','12th'].map(g => `<option>${g}</option>`).join('')}</select><button class="btn" data-act="addta" ${dis}>Add</button></div></div>
   </div>
-  <div class="card"><h2>Teacher</h2>
+  <div class="card"><h2>Teachers</h2>
     <div class="list"><div class="li">${isAdmin()
       ? `<span class="nm">👑 <select data-chg="mainteacher" style="max-width:70%"><option value="">— not assigned —</option>${state.data.teachers.map(x => `<option value="${esc(x.email)}" ${x.email===c.teacher?'selected':''}>${esc(x.name)}</option>`).join('')}</select></span>`
-      : `<span class="nm">👑 ${esc(teacherName(c.teacher))}</span>`}<span class="small muted">Main teacher</span></div></div>
-    <p class="small muted">Attendance, rosters and refunds are entered by ${esc(editorNames())}.</p>
+      : `<span class="nm">👑 ${esc(teacherName(c.teacher))}</span>`}<span class="small muted">Main teacher</span></div>
+    ${teachersOf(c).filter(e => e !== c.teacher).map(e => `<div class="li"><span class="nm">${esc(teacherName(e))}</span><span class="small muted">Class teacher</span>${isAdmin() && (c.delegates||[]).includes(e) ? `<button class="icon del" data-act="deldelegate" data-e="${esc(e)}">✕</button>` : ''}</div>`).join('')}</div>
+    ${isAdmin() ? `<div class="addrow"><select class="in" id="newDelegate" style="flex:1"><option value="">Add a class teacher…</option>${state.data.teachers.filter(x => !teachersOf(c).includes(x.email)).map(x => `<option value="${esc(x.email)}">${esc(x.name)}</option>`).join('')}</select><button class="btn" data-act="adddelegate">Add</button></div>` : ''}
+    <p class="small muted">Class teachers take attendance and edit this roster. Refunds (Sent / Donated) are marked by ${esc(editorNames())}.</p>
   </div>`;
 }
 
@@ -982,10 +1002,10 @@ const ACT = {
     if (!confirm(`Delete ${p.name} and all of their attendance?\n(Tip: use ⊘ Withdraw to keep history.)`)) return;
     commit(opCls(c.id, x => { x.students = x.students.filter(y => y.id !== p.id); x.tas = x.tas.filter(y => y.id !== p.id); delete x.att[p.id]; }));
   },
-  _adddelegate: () => { const e = val('newDelegate'); if (!e) return; commit(opCls(state.rosterClass, x => { if (!x.delegates.includes(e)) x.delegates.push(e); })); },
-  deldelegate: el => commit(opCls(state.rosterClass, x => { x.delegates = x.delegates.filter(y => y !== el.dataset.e); })),
+  adddelegate: () => { if (!isAdmin()) return; const e = val('newDelegate'); if (!e) return; commit(opCls(state.rosterClass, x => { if (!x.delegates.includes(e)) x.delegates.push(e); })); },
+  deldelegate: el => isAdmin() && commit(opCls(state.rosterClass, x => { x.delegates = x.delegates.filter(y => y !== el.dataset.e); })),
   refund: el => {
-    const c = C(el.dataset.c); if (!canChange(T(),c)) return;
+    const c = C(el.dataset.c); if (!canRefund(T(),c)) return;
     const p = c.students.find(x => x.id === el.dataset.p); if (!p) return;
     const type = el.dataset.t, was = (c.refunds||{})[p.id];
     const label = t => t === 'donated' ? 'donated' : 'refund sent';
