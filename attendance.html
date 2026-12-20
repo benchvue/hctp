@@ -142,12 +142,15 @@ table.grid{border-collapse:separate;border-spacing:0;font-size:13px;min-width:10
 .grid .rf{right:0;width:56px;min-width:56px}
 .grid .ms{right:56px;width:44px;min-width:44px;box-shadow:-2px 0 0 rgba(0,0,0,.06)}
 .grid .sn{width:58px;min-width:58px;font-weight:900;font-size:12px}
-.grid td.sn.due{color:#8a6a00;font-size:17px}
-.grid thead .ms,.grid thead .rf,.grid thead .sn{z-index:4;background:#38414d}
+.grid .dn{width:62px;min-width:62px;font-weight:900;font-size:12px}
+.grid td.sn.due,.grid td.dn.due{color:#8a6a00;font-size:17px}
+.grid tbody tr td.dn.don{background:#eadcf6;color:#6a2f91}
+.grid thead .ms,.grid thead .rf,.grid thead .sn,.grid thead .dn{z-index:4;background:#38414d}
 @media (min-width:600px){
-  .grid .sn{position:sticky;right:0;z-index:2}
-  .grid .rf{right:58px}
-  .grid .ms{right:114px}
+  .grid .dn{position:sticky;right:0;z-index:2}
+  .grid .sn{position:sticky;right:62px;z-index:2}
+  .grid .rf{right:120px}
+  .grid .ms{right:176px}
 }
 .grid tbody tr.z1 td{background:var(--zl)}
 .grid tbody tr.z2 td{background:var(--zd)}
@@ -195,7 +198,11 @@ table.grid{border-collapse:separate;border-spacing:0;font-size:13px;min-width:10
 .list .li .nm{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ro .addrow,.ro .icon,.ro .ro-hide{display:none}
 .rbtn{flex:none;border:2px solid #2fa84f;background:#fff;color:#1c7a3a;border-radius:12px;padding:10px 12px;font-weight:900;font-size:14px}
-.rbtn.sent{background:#2fa84f;color:#fff}
+.rbtn.on{background:#2fa84f;color:#fff}
+.rbtn.don{border-color:#8e4fbf;color:#6a2f91}
+.rbtn.don.on{background:#8e4fbf;color:#fff}
+.rpair{display:flex;gap:6px;flex:none}
+.rpair .rbtn{padding:10px 10px;min-width:66px}
 .rbtn:disabled{opacity:.6}
 .list .li.wd .nm{text-decoration:line-through;color:var(--muted)}
 .list .li select{padding:6px 6px;border-radius:8px;border:1px solid var(--line);background:#fff}
@@ -554,8 +561,8 @@ function refundText(term, c, p, s){
 /* refund: students only (TAs pay no deposit) */
 const refundState = (term, c, p, s) => {
   if (!p.deposit) return 'none';
-  const sent = (c.refunds||{})[p.id];
-  if (sent) return 'sent';
+  const r = (c.refunds||{})[p.id];
+  if (r) return r.type === 'donated' ? 'donated' : 'sent';
   if (s.st === 'r') return 'kept';
   return TODAY >= lastDate(term,c) ? 'due' : 'pending';
 };
@@ -712,18 +719,19 @@ function refundCard(t, c){
   const ok = canChange(t,c);
   const list = sortPeople(c.students).filter(p => p.deposit);
   if (!list.length) return '';
-  let sent = 0, due = 0, kept = 0;
+  let sent = 0, don = 0, due = 0, kept = 0;
   const rows = list.map((p,k) => {
     const s = stats(t,c,p), st = refundState(t,c,p,s), r = (c.refunds||{})[p.id];
-    if (st === 'sent') sent += p.deposit; else if (st === 'kept') kept += p.deposit; else due += p.deposit;
-    const right = st === 'sent'
-      ? `<button class="rbtn sent" data-act="sent" data-c="${c.id}" data-p="${p.id}" ${ok?'':'disabled'}>✓ Sent ${md(r.date)}</button>`
+    if (st === 'sent') sent += p.deposit; else if (st === 'donated') don += p.deposit; else if (st === 'kept') kept += p.deposit; else due += p.deposit;
+    const btn = (type, label, on) => `<button class="rbtn ${type==='donated'?'don':''} ${on?'on':''}" data-act="refund" data-t="${type}" data-c="${c.id}" data-p="${p.id}" ${ok?'':'disabled'}>${label}</button>`;
+    const right = st === 'sent' ? btn('sent', `✓ Sent ${md(r.date)}`, true)
+      : st === 'donated' ? btn('donated', `♥ Donated ${md(r.date)}`, true)
       : st === 'kept' ? `<span class="pill r">Kept · ${s.abs} missed</span>`
-      : `<button class="rbtn" data-act="sent" data-c="${c.id}" data-p="${p.id}" ${ok?'':'disabled'}>Mark sent</button>`;
-    return `<div class="prow ${k%2?'z2':'z1'}"><div class="pinfo"><div class="pname">${esc(p.name)}</div><div class="pmeta"><span class="dep">$${p.deposit} deposit</span>${s.unm?`<span class="pill y">${s.unm} week${s.unm>1?'s':''} not entered</span>`:''}${st==='sent'?`<span class="dep">by ${esc(teacherName(r.by))}</span>`:''}</div></div>${right}</div>`;
+      : `<div class="rpair">${btn('sent','Sent',false)}${btn('donated','Donate',false)}</div>`;
+    return `<div class="prow ${k%2?'z2':'z1'}"><div class="pinfo"><div class="pname">${esc(p.name)}</div><div class="pmeta"><span class="dep">$${p.deposit} deposit</span>${s.unm?`<span class="pill y">${s.unm} week${s.unm>1?'s':''} not entered</span>`:''}${st==='sent'||st==='donated'?`<span class="dep">by ${esc(teacherName(r.by))}</span>`:''}</div></div>${right}</div>`;
   }).join('');
   return `<h3 style="margin:18px 2px 8px;font-size:16px;font-weight:900">Deposit refunds</h3>
-  <div class="summary"><span style="color:#1c7a3a">Sent $${sent}</span><span style="color:#8a6a00">To send $${due}</span><span class="muted">Kept $${kept}</span></div>
+  <div class="summary"><span style="color:#1c7a3a">Sent $${sent}</span><span style="color:#7a3fa0">Donated $${don}</span><span style="color:#8a6a00">To decide $${due}</span><span class="muted">Kept $${kept}</span></div>
   <div class="plist" style="${classStyle(c)}">${rows}</div>`;
 }
 const markOf2 = (c,p,d) => (c.att[p.id]||{})[d];
@@ -742,7 +750,7 @@ function viewOverview(t){
       <span><i style="background:var(--y)"></i>1 more miss = no refund</span>
       <span><i style="background:var(--r)"></i>No refund</span>
       <span><i style="background:var(--hol)"></i>Holiday / no class</span>
-      <span>Sent: <b>☐</b> refund to send · <b>✓ date</b> refund sent · Kept = no refund</span>
+      <span><b>☐</b> to decide · Sent <b>✓ date</b> = refund sent · Donated <b>♥ date</b> = parent donated it · Kept = no refund</span>
       <span>✓ present · <b>1 2 3</b> = absence # · <b style="color:#c98a00">·</b> not entered</span>
     </div>`;
 }
@@ -751,7 +759,7 @@ function gridFor(t, c){
   const todaySess = (cl.filter(x => x.type==='session' && x.date<=TODAY).pop()||{}).date;
   const head = `<tr><th class="nm">Name</th>${cl.map(x => x.type==='holiday'
       ? `<th class="wcol hol">${md(x.date)}<small>${esc(x.label.slice(0,7))}</small></th>`
-      : `<th class="wcol ${x.date===todaySess?'today':''}">${md(x.date)}<small>W${x.n}</small></th>`).join('')}<th class="ms">Miss</th><th class="rf">Refund</th><th class="sn">Sent</th></tr>`;
+      : `<th class="wcol ${x.date===todaySess?'today':''}">${md(x.date)}<small>W${x.n}</small></th>`).join('')}<th class="ms">Miss</th><th class="rf">Refund</th><th class="sn">Sent</th><th class="dn">Donated</th></tr>`;
   const cells = (p, isTA, s) => cl.map(x => {
     if (x.type === 'holiday') return `<td class="wcol hol"></td>`;
     const tap = edit && x.date <= TODAY ? ` tap" data-act="goto" data-c="${c.id}" data-d="${x.date}` : '';
@@ -770,21 +778,22 @@ function gridFor(t, c){
     return `<tr class="${z}"><td class="nm" title="${esc(p.name)}"><span class="n">${p.withdrawn?'–':k}</span>${esc(p.name)}</td>${cells(p,false,s)}<td class="ms st-${s.st}">${s.abs}</td><td class="rf st-${s.st}">${refundText(t,c,p,s)}</td>${sentCell(t,c,p,s,edit)}</tr>`; }).join('');
   let j = 0;
   const tRows = sortPeople(c.tas).map(p => { const s = stats(t,c,p); const z = p.withdrawn ? 'z1 wd' : (++j % 2 ? 'z1' : 'z2');
-    return `<tr class="${z}"><td class="nm" title="${esc(p.name)}"><span class="n">${p.withdrawn?'–':j}</span>${esc(p.name)}</td>${cells(p,true,s)}<td class="ms">${s.abs}</td><td class="rf muted">—</td><td class="sn"></td></tr>`; }).join('');
+    return `<tr class="${z}"><td class="nm" title="${esc(p.name)}"><span class="n">${p.withdrawn?'–':j}</span>${esc(p.name)}</td>${cells(p,true,s)}<td class="ms">${s.abs}</td><td class="rf muted">—</td><td class="sn"></td><td class="dn"></td></tr>`; }).join('');
   return `<div class="ovhead"><span class="classdot" style="${classStyle(c)};background:var(--zd)"></span><h3>${esc(c.name)} <span class="small muted">· ${esc(teacherName(c.teacher))}${isLocked(t,c)?' · 🔒':''}</span></h3><button class="btn sm light" data-act="csv" data-c="${c.id}">⬇ CSV</button></div>
-    <div class="gridwrap"><table class="grid" style="${classStyle(c)}"><thead>${head}</thead><tbody>${sRows || `<tr class="z1"><td class="nm muted">No students</td>${cl.map(()=>'<td class="wcol"></td>').join('')}<td class="ms"></td><td class="rf"></td><td class="sn"></td></tr>`}
-    ${c.tas.length ? `<tr class="tasep"><td class="nm" style="background:#f3f1ec">TEACHING ASSISTANTS</td><td colspan="${cl.length+3}"></td></tr>${tRows}` : ''}</tbody></table></div>
+    <div class="gridwrap"><table class="grid" style="${classStyle(c)}"><thead>${head}</thead><tbody>${sRows || `<tr class="z1"><td class="nm muted">No students</td>${cl.map(()=>'<td class="wcol"></td>').join('')}<td class="ms"></td><td class="rf"></td><td class="sn"></td><td class="dn"></td></tr>`}
+    ${c.tas.length ? `<tr class="tasep"><td class="nm" style="background:#f3f1ec">TEACHING ASSISTANTS</td><td colspan="${cl.length+4}"></td></tr>${tRows}` : ''}</tbody></table></div>
     <div class="small muted" style="margin:0 2px 16px">Refund: attend ${c.minAttend} of ${c.sessions} (max ${maxAbsences(c)} absences) · ${fullDate(c.start)} – ${fullDate(lastDate(t,c))}</div>`;
 }
 
 /* ---------- Roster ---------- */
 function sentCell(t, c, p, s, edit){
   const st = refundState(t,c,p,s), r = (c.refunds||{})[p.id];
-  const tap = edit ? ` tap" data-act="sent" data-c="${c.id}" data-p="${p.id}` : '';
-  if (st === 'sent') return `<td class="sn st-g${tap}">✓ ${md(r.date)}</td>`;
-  if (st === 'due')  return `<td class="sn due${tap}">☐</td>`;
-  if (st === 'kept') return `<td class="sn muted">Kept</td>`;
-  return `<td class="sn"></td>`;
+  const tap = type => edit ? ` tap" data-act="refund" data-t="${type}" data-c="${c.id}" data-p="${p.id}` : '';
+  if (st === 'sent')    return `<td class="sn st-g${tap('sent')}">✓ ${md(r.date)}</td><td class="dn muted">—</td>`;
+  if (st === 'donated') return `<td class="sn muted">—</td><td class="dn don${tap('donated')}">♥ ${md(r.date)}</td>`;
+  if (st === 'due')     return `<td class="sn due${tap('sent')}">☐</td><td class="dn due${tap('donated')}">☐</td>`;
+  if (st === 'kept')    return `<td class="sn muted">Kept</td><td class="dn muted">—</td>`;
+  return `<td class="sn"></td><td class="dn"></td>`;
 }
 function viewRoster(t){
   const mine = myClasses(t);
@@ -975,14 +984,20 @@ const ACT = {
   },
   _adddelegate: () => { const e = val('newDelegate'); if (!e) return; commit(opCls(state.rosterClass, x => { if (!x.delegates.includes(e)) x.delegates.push(e); })); },
   deldelegate: el => commit(opCls(state.rosterClass, x => { x.delegates = x.delegates.filter(y => y !== el.dataset.e); })),
-  sent: el => {
+  refund: el => {
     const c = C(el.dataset.c); if (!canChange(T(),c)) return;
     const p = c.students.find(x => x.id === el.dataset.p); if (!p) return;
-    const was = (c.refunds||{})[p.id];
-    if (was && !confirm(`Undo "refund sent" for ${p.name}?`)) return;
-    const rec = {date:TODAY, by:state.user.email, amount:p.deposit};
-    commit(opCls(c.id, x => { x.refunds ||= {}; if (was) delete x.refunds[p.id]; else x.refunds[p.id] = rec; }));
-    toast(was ? 'Undone' : `$${p.deposit} refund marked sent`);
+    const type = el.dataset.t, was = (c.refunds||{})[p.id];
+    const label = t => t === 'donated' ? 'donated' : 'refund sent';
+    if (was) {
+      const wt = was.type === 'donated' ? 'donated' : 'sent';
+      if (wt !== type) return toast(`Already marked ${label(wt)} — tap that one to undo first`);
+      if (!confirm(`Undo "${label(wt)}" for ${p.name}?`)) return;
+      commit(opCls(c.id, x => { delete x.refunds[p.id]; })); return toast('Undone');
+    }
+    const rec = {type, date:TODAY, by:state.user.email, amount:p.deposit};
+    commit(opCls(c.id, x => { x.refunds ||= {}; if (!x.refunds[p.id]) x.refunds[p.id] = rec; }));
+    toast(type === 'donated' ? `$${p.deposit} marked as donation ♥` : `$${p.deposit} refund marked sent`);
   },
   csv: el => downloadCSV(T(), C(el.dataset.c)),
 
@@ -1062,12 +1077,12 @@ document.addEventListener('keydown', e => {
 function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 function downloadCSV(t, c){
   const cl = cols(t,c), q = s => `"${String(s).replace(/"/g,'""')}"`;
-  const head = ['Role','#','Name','Deposit', ...cl.map(x => x.type==='holiday' ? `${md(x.date)} ${x.label}` : md(x.date)), 'Missed', 'Refund', 'Refund sent'];
+  const head = ['Role','#','Name','Deposit', ...cl.map(x => x.type==='holiday' ? `${md(x.date)} ${x.label}` : md(x.date)), 'Missed', 'Refund', 'Refund sent', 'Donated'];
   const line = (p, role, k) => { const s = stats(t,c,p);
     return [role + (p.withdrawn?' (withdrawn)':''), k, p.name, role==='Student' ? (p.deposit||0) : '',
       ...cl.map(x => { if (x.type==='holiday') return ''; const v = markOf2(c,p,x.date); return v==='P' ? 'Yes' : v==='A' ? (role==='Student' ? s.absNo[x.date] : 'No') : ''; }),
       s.abs, role==='Student' ? refundText(t,c,p,s) : '—',
-      role==='Student' && (c.refunds||{})[p.id] ? `${md(c.refunds[p.id].date)} by ${teacherName(c.refunds[p.id].by)}` : '']; };
+      ...(() => { const r = role==='Student' && (c.refunds||{})[p.id]; if (!r) return ['','']; const v = `${md(r.date)} by ${teacherName(r.by)}`; return r.type==='donated' ? ['', v] : [v, '']; })()]; };
   const rows = [[`${c.name} ${t.season} ${t.year}`], head, ...sortPeople(c.students).map((p,i) => line(p,'Student',i+1)), [], ...sortPeople(c.tas).map((p,i) => line(p,'TA',i+1))];
   download(`${c.name.replace(/\W+/g,'_')}_${t.year}_${t.season.replace(/\W+/g,'')}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
